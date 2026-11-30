@@ -4785,7 +4785,7 @@ function matView(pm){
     return {...v, unit: cost != null && pct != null && add != null ? matUnit(v) : null};
   });
   const total = items.every(it => it.unit != null && it.qty != null) ? items.reduce((s, it) => s + it.unit * it.qty, 0) : null;
-  return {title: String(pm.title || '').trim(), items, total};
+  return {title: String(pm.title || '').trim(), heading: String(pm.heading || '').trim(), items, total};
 }
 // the server's material_clean, with its words, so a refused save never sits as "Not sent"
 function matCheck(pm, list){
@@ -4832,12 +4832,16 @@ const matRow = m => menuRow('matrec', m.id, '🧱', m.title, matSub(m));
 const matRows = (jid, bid) => matsOf(jid, bid).map(matRow).join('')
   + menuRow('matrec', jid ? 'job:' + jid : 'booking:' + bid, '＋', 'Material receipt', 'Materials and their prices — the total goes on the quotation');
 const matList = () => ((db.settings || {}).materials || {}).items || [];
+// 70: the paper's heading: the receipt's own, else the shop's (Admin → Materials list), else this
+const MAT_HEADING = 'MATERIAL RECEIPT';
+const matHeading = () => ((db.settings || {}).materials || {}).heading || MAT_HEADING;
 /* Admin → Materials: his list to pick from, and the receipts with no customer. */
 function drawMaterialsAdmin(){
   const n = matList().length, blank = matsAll().filter(m => !m.job_id && !m.booking_id);
   const live = blank.filter(m => !m.removed_at), off = blank.filter(m => m.removed_at);
   return `<p class="hint">Only the office sees the cost, the % and the +. The paper shows the price, rounded up to the peso.</p>
-    <div class="menu">${menuRow('matlist', '', '📋', 'Materials list', n ? n + ' item' + (n === 1 ? '' : 's') + ' to pick from' : 'Empty — add what you buy often')}</div>
+    <div class="menu">${menuRow('matlist', '', '📋', 'Materials list', (n ? n + ' item' + (n === 1 ? '' : 's') + ' to pick from' : 'Empty — add what you buy often')
+      + ' · heading “' + matHeading() + '”')}</div>
     <div class="sec">Receipts with no customer</div>
     <div class="actions"><button type="button" class="b primary" data-act="open" data-kind="matrec" data-id="">＋ New receipt</button></div>
     ${live.length ? `<div class="menu">${live.map(matRow).join('')}</div>` : empty('None yet. A receipt for a job is made on the job.')}
@@ -4859,9 +4863,11 @@ function matPriceWords(it, list){
   return 'Price ' + peso(v.unit) + (list || v.qty == null ? '' : ' × ' + v.qty + ' = ' + peso(v.unit * v.qty));
 }
 function panelMatList(p){
-  if (!p._init) Object.assign(p, {_init: true, m: {items: matList().map(it => ({id: it.id, name: it.name, cost: String(it.cost),
+  if (!p._init) Object.assign(p, {_init: true, m: {heading: ((db.settings || {}).materials || {}).heading || '', items: matList().map(it => ({id: it.id, name: it.name, cost: String(it.cost),
     pct: Number(it.pct) ? String(it.pct) : '', add: Number(it.add) ? String(it.add) : ''}))}});
   return {title: 'Materials list', sub: 'Picked from on a material receipt', body: `
+    <label>Heading on the paper <input data-mf="heading" maxlength="40" value="${esc(p.m.heading)}" placeholder="${MAT_HEADING}" autocomplete="off"></label>
+    <p class="hint">Every new receipt starts with it; one receipt can still have its own. Blank: ${MAT_HEADING}.</p>
     <p class="hint">The cost, the % and the + on top: a receipt takes them when an item is picked, and they can still be changed there.</p>
     ${p.m.items.map((it, i) => matItemHtml(it, i, true)).join('') || empty('No items yet.')}
     <div class="actions"><button type="button" class="b" data-act="matitem" data-v="add">+ Add an item</button></div>
@@ -4872,15 +4878,16 @@ function panelMatRec(p){
   if (!p._init){
     const m = db.mats[p.id], [k, pid] = m ? [] : String(p.id || '').split(':');
     Object.assign(p, {_init: true, mid: m ? m.id : uuid(), job: m ? m.job_id : k === 'job' ? pid : null, booking: m ? m.booking_id : k === 'booking' ? pid : null,
-      m: m ? {title: m.title, items: m.items.map(it => ({name: it.name, qty: String(it.qty), cost: String(it.cost),
+      m: m ? {heading: m.heading || matHeading(), title: m.title, items: m.items.map(it => ({name: it.name, qty: String(it.qty), cost: String(it.cost),
         pct: Number(it.pct) ? String(it.pct) : '', add: Number(it.add) ? String(it.add) : ''}))}
-        : {title: '', items: [{name: '', qty: '1', cost: '', pct: '', add: ''}]}});
+        : {heading: matHeading(), title: '', items: [{name: '', qty: '1', cost: '', pct: '', add: ''}]}});
   }
   const m = db.mats[p.mid], list = matList(), to = matTo(p);
   return {title: 'Material receipt', sub: to || 'No customer — a calculator', body: `
     ${paperBox(matHtml(p), 'matPreview')}
     <p class="hint">${m ? esc('Saved ' + timeAgo(m.updated_at || m.created_at)) + unsentPill(m.id) : 'Not saved yet'}. ${p.job || p.booking
       ? 'Its title and total are one line on the ' + (p.job ? 'job’s quotation and billing statement' : 'booking’s quotation') + '.' : 'It is on no paper.'}</p>
+    <label>Heading on the paper <input data-mf="heading" maxlength="40" value="${esc(p.m.heading)}" placeholder="${esc(matHeading())}" autocomplete="off"></label>
     <label>Title <input data-mf="title" maxlength="80" value="${esc(p.m.title)}" placeholder="Solar setup — 5 kW" autocomplete="off"></label>
     ${p.m.items.map((it, i) => matItemHtml(it, i, false)).join('')}
     <div id="matTotal" class="qt-total">${esc(matTotalWords(p))}</div>
@@ -4905,7 +4912,7 @@ function matHtml(p){
   const v = matView(p.m), m = db.mats[p.mid], to = matTo(p);
   return `<div class="quote bill">
     ${qtHeadHtml(quoteShop())}
-    <div class="bl-title">MATERIAL RECEIPT</div>
+    <div class="bl-title">${esc(v.heading || matHeading())}</div>
     <div class="bl-meta"><div>${to ? `<div class="bl-label">For</div><b>${esc(to)}</b>` : ''}</div>
       <table class="bl-facts"><tr><td>Date</td><td>${esc(qtLongDate(m ? manilaDay(m.updated_at || m.created_at) : manilaDate(0)))}</td></tr></table></div>
     <div class="qt-subj">${esc(v.title)}</div>
@@ -4924,16 +4931,17 @@ function drawMatPreview(p){
   fitQuotes();
 }
 // Save, Take off, Bring back: the server checks again and moves its line on the papers
-function matWrite(p, title, items, removed, word){
+function matWrite(p, title, items, removed, word, heading){   // 70: heading undefined keeps it, '' is the shop's
   const m = db.mats[p.mid], v = m ? m.v : 0, total = items.reduce((s, it) => s + matUnit(it) * it.qty, 0);
   // matFollow changes the job's booking and the booking's job too: a pull must not put them back
   const bj = p.booking && Object.values(db.jobs).find(x => x.booking_id === p.booking);
   const touches = [p.mid, p.job, p.booking, p.job && (db.jobs[p.job] || {}).booking_id, bj && bj.id].filter(Boolean);
   write('save_material_receipt', {p_id: p.mid, p_job: p.job, p_booking: p.booking, p_title: title,
-    p_items: items.map(({name, qty, cost, pct, add}) => ({name, qty, cost, pct, add})), p_based_on: v, p_removed: removed},
+    p_items: items.map(({name, qty, cost, pct, add}) => ({name, qty, cost, pct, add})), p_based_on: v, p_removed: removed, p_heading: heading},
     'Material receipt — ' + title, touches, () => {
       const now = new Date().toISOString();
       db.mats[p.mid] = {...(m || {id: p.mid, job_id: p.job, booking_id: p.booking, created_at: now}), title, total, v: v + 1, updated_at: now,
+        heading: heading === undefined ? (m && m.heading) || null : heading || null,
         items: items.map(it => ({...it, unit: matUnit(it)})), removed_at: removed ? (m && m.removed_at) || now : null};
       if (p.job || p.booking) matFollow(p.job, p.booking);
     });
@@ -4944,7 +4952,7 @@ function matWrite(p, title, items, removed, word){
 function matPaper(share){
   const p = topPanel(); if (!p || p.kind !== 'matrec') return;
   if ((p.dirty || !db.mats[p.mid]) && !ACTIONS.matsave()) return;
-  printHtml(matHtml(p), 'Material receipt ' + matView(p.m).title + (matTo(p) ? ' ' + matTo(p) : ''), share);
+  printHtml(matHtml(p), (matView(p.m).heading || matHeading()) + ' ' + matView(p.m).title + (matTo(p) ? ' ' + matTo(p) : ''), share);
 }
 
 /* ---------------------------------------------------------------- the customer's signature (47)
@@ -5361,6 +5369,7 @@ function panelSigDraw(p){
   if (!p.strokes){ p.strokes = []; p.name = (j.signed && j.signed[paper] && j.signed[paper].name) || jobCust(j).full_name || ''; }
   const none = p.strokes.length ? '' : ' disabled';
   return {title: 'Draw the signature', sub: sigPaper(paper) + ' · ' + (jobCust(j).full_name || ''), body: `
+    <label>Printed name — who signs <input data-pf="name" maxlength="80" value="${esc(p.name)}" autocomplete="off"></label>
     <div class="sig-pad"><canvas data-sigpad aria-label="Sign here"></canvas><div class="sig-line"><span>✕</span></div></div>
     <div class="actions sig-tools">
       ${['fountain', 'ballpoint'].map(k => `<button type="button" class="b${penSet.pen === k ? ' primary' : ''}" data-act="sigpen" data-v="${k}">${k === 'fountain' ? '🖋️ Fountain pen' : '🖊️ Ballpoint'}</button>`).join('')}
@@ -5369,7 +5378,6 @@ function panelSigDraw(p){
     <div class="sig-sliders">${Object.entries(PEN_RANGE).filter(([k]) => k !== 'tip' || penSet.pen === 'fountain').map(([k, [lo, hi, label, show]]) => `<label class="sig-slider">
       <span>${label}</span><b data-penshow="${k}">${esc(show(penSet[k]))}</b>
       <input type="range" min="${lo}" max="${hi}" step="1" value="${penSet[k]}" data-pen="${k}" aria-label="${label}"></label>`).join('')}</div>
-    <label>Printed name <input data-pf="name" maxlength="80" value="${esc(p.name)}" autocomplete="off"></label>
     <div class="stack"><button type="button" class="b primary wide" data-act="sigsave"${none}>Save the signature</button></div>`};
 }
 // one stroke at full ink on a layer of its own, then laid down at its opacity: the overlapping
@@ -7946,7 +7954,7 @@ const ACTIONS = {
     const {v, bad} = matCheck(p.m);
     if (bad){ toast(bad + ' Nothing was saved.', true); return false; }
     const m = db.mats[p.mid];
-    matWrite(p, v.title, v.items.map(({name, qty, cost, pct, add}) => ({name, qty, cost, pct, add})), false, m && m.removed_at ? 'Saved and brought back.' : 'Saved.');
+    matWrite(p, v.title, v.items.map(({name, qty, cost, pct, add}) => ({name, qty, cost, pct, add})), false, m && m.removed_at ? 'Saved and brought back.' : 'Saved.', v.heading);
     p.dirty = false; render();
     return true;
   },
@@ -7964,8 +7972,9 @@ const ACTIONS = {
     const {v, bad} = matCheck(p.m, true);
     if (bad) return toast(bad + ' Nothing was saved.', true);
     const items = v.items.map(({name, cost, pct, add}, i) => ({id: p.m.items[i].id, name, cost, pct, add}));
-    const was = (db.settings || {}).materials || {}, n = was.v || 0;
-    write('save_materials', {p_items: items, p_based_on: n}, 'Materials list', [], () => { db.settings.materials = {v: n + 1, items}; });
+    const was = (db.settings || {}).materials || {}, n = was.v || 0, heading = String(p.m.heading || '').trim();
+    write('save_materials', {p_items: items, p_based_on: n, p_heading: heading}, 'Materials list', [],
+      () => { db.settings.materials = {v: n + 1, items, ...(heading ? {heading} : {})}; });
     closePanel(); toast('Saved — ' + items.length + ' item' + (items.length === 1 ? '' : 's') + '.');
   },
   printquote: () => quotePaper(false),
