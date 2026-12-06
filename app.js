@@ -973,7 +973,9 @@ const timeAgo = iso => {
     : m < 2880 ? 'yesterday' : new Date(iso).toLocaleDateString('en-PH', {day: 'numeric', month: 'short'});
 };
 const byTime = (a, b) => ((a.scheduled_on || '9999') + slotKey(a.slot)).localeCompare((b.scheduled_on || '9999') + slotKey(b.slot));
-const byDoneDesc = (a, b) => (a.done_at || '') < (b.done_at || '') ? 1 : -1;
+// newest first on a finished job (2026-12-06): Done has done_at, Cancelled only status_at
+const endAt = j => j.done_at || j.status_at || j.created_at || '';
+const byDoneDesc = (a, b) => endAt(b).localeCompare(endAt(a));
 
 /* ---------------------------------------------------------------- ⓘ: the explanations
    Decided 2026-09-26: explanations do not sit on the screen taking room. A small ⓘ opens
@@ -4825,15 +4827,15 @@ function matFollow(jid, bid){
   j.price = j.billing ? j.billing.total : r.length ? qtTotal(r.concat(m)) : q ? q.total : j.price;
   payFollow(j);
 }
-const matSub = m => (m.job_id || m.booking_id ? 'Material receipt · ' : '') + (m.removed_at ? 'Taken off — open it to bring it back'
+const matSub = m => (m.job_id || m.booking_id ? 'Delivery receipt · ' : '') + (m.removed_at ? 'Taken off — open it to bring it back'
   : peso(m.total) + ' · ' + m.items.length + ' item' + (m.items.length === 1 ? '' : 's'));
 const matRow = m => menuRow('matrec', m.id, '🧱', m.title, matSub(m));
 // the job's (or the booking's) receipts on its menu, and a new one: "job:<id>" / "booking:<id>"
 const matRows = (jid, bid) => matsOf(jid, bid).map(matRow).join('')
-  + menuRow('matrec', jid ? 'job:' + jid : 'booking:' + bid, '＋', 'Material receipt', 'Materials and their prices — the total goes on the quotation');
+  + menuRow('matrec', jid ? 'job:' + jid : 'booking:' + bid, '＋', 'Delivery receipt', 'Materials and their prices — the total goes on the quotation');
 const matList = () => ((db.settings || {}).materials || {}).items || [];
 // 70: the paper's heading: the receipt's own, else the shop's (Admin → Materials list), else this
-const MAT_HEADING = 'MATERIAL RECEIPT';
+const MAT_HEADING = 'DELIVERY RECEIPT';
 const matHeading = () => ((db.settings || {}).materials || {}).heading || MAT_HEADING;
 /* Admin → Materials: his list to pick from, and the receipts with no customer. */
 function drawMaterialsAdmin(){
@@ -4865,7 +4867,7 @@ function matPriceWords(it, list){
 function panelMatList(p){
   if (!p._init) Object.assign(p, {_init: true, m: {heading: ((db.settings || {}).materials || {}).heading || '', items: matList().map(it => ({id: it.id, name: it.name, cost: String(it.cost),
     pct: Number(it.pct) ? String(it.pct) : '', add: Number(it.add) ? String(it.add) : ''}))}});
-  return {title: 'Materials list', sub: 'Picked from on a material receipt', body: `
+  return {title: 'Materials list', sub: 'Picked from on a delivery receipt', body: `
     <label>Heading on the paper <input data-mf="heading" maxlength="40" value="${esc(p.m.heading)}" placeholder="${MAT_HEADING}" autocomplete="off"></label>
     <p class="hint">Every new receipt starts with it; one receipt can still have its own. Blank: ${MAT_HEADING}.</p>
     <p class="hint">The cost, the % and the + on top: a receipt takes them when an item is picked, and they can still be changed there.</p>
@@ -4883,7 +4885,7 @@ function panelMatRec(p){
         : {heading: matHeading(), title: '', items: [{name: '', qty: '1', cost: '', pct: '', add: ''}]}});
   }
   const m = db.mats[p.mid], list = matList(), to = matTo(p);
-  return {title: 'Material receipt', sub: to || 'No customer — a calculator', body: `
+  return {title: 'Delivery receipt', sub: to || 'No customer — a calculator', body: `
     ${paperBox(matHtml(p), 'matPreview')}
     <p class="hint">${m ? esc('Saved ' + timeAgo(m.updated_at || m.created_at)) + unsentPill(m.id) : 'Not saved yet'}. ${p.job || p.booking
       ? 'Its title and total are one line on the ' + (p.job ? 'job’s quotation and billing statement' : 'booking’s quotation') + '.' : 'It is on no paper.'}</p>
@@ -4938,7 +4940,7 @@ function matWrite(p, title, items, removed, word, heading){   // 70: heading und
   const touches = [p.mid, p.job, p.booking, p.job && (db.jobs[p.job] || {}).booking_id, bj && bj.id].filter(Boolean);
   write('save_material_receipt', {p_id: p.mid, p_job: p.job, p_booking: p.booking, p_title: title,
     p_items: items.map(({name, qty, cost, pct, add}) => ({name, qty, cost, pct, add})), p_based_on: v, p_removed: removed, p_heading: heading},
-    'Material receipt — ' + title, touches, () => {
+    'Delivery receipt — ' + title, touches, () => {
       const now = new Date().toISOString();
       db.mats[p.mid] = {...(m || {id: p.mid, job_id: p.job, booking_id: p.booking, created_at: now}), title, total, v: v + 1, updated_at: now,
         heading: heading === undefined ? (m && m.heading) || null : heading || null,
@@ -5649,7 +5651,7 @@ function panelQuote(p){
     <label>Subject <input data-qf="subject" maxlength="150" value="${esc(p.q.subject)}" autocomplete="off"></label>
     <div class="fieldlabel">${bill ? 'Labor, materials and services — add the extra work: piping, wires, parts' : 'Supply of Labor, Materials and Services'}</div>
     ${p.q.lines.map((l, i) => l.r || l.m ? `<div class="qt-line rp-line"><span>${esc(l.text)}</span><b>${esc(peso(l.price))}</b>
-      <small>Change it on the ${l.r ? 'service report' : 'material receipt'}.</small></div>` : `<div class="qt-line">
+      <small>Change it on the ${l.r ? 'service report' : 'delivery receipt'}.</small></div>` : `<div class="qt-line">
       <textarea data-ql="${i}:text" rows="2" maxlength="200" aria-label="Line ${i + 1}">${esc(l.text)}</textarea>
       <div class="qt-nums"><label class="qty">Qty <input data-ql="${i}:qty" inputmode="numeric" maxlength="3" value="${esc(l.qty)}"></label>
         <label>Unit price <span class="peso-in"><i>₱</i><input data-ql="${i}:price" inputmode="decimal" maxlength="14" value="${esc(l.price)}" placeholder="—"></span></label>
@@ -5708,10 +5710,48 @@ function drawBillSample(){
     ${quoteBox(billSample())}
     <div class="stack"><button type="button" class="b primary wide" data-act="printquote" data-id="">🖨️ Print the sample (A4)</button></div>`;
 }
+/* Admin → Quotation → All quotations (the owner via Guile, 2026-12-06): every
+   quotation the shop has made, newest first, ten to a page. A quotation is not a table of its
+   own — it is jsonb on its booking (25) or on its job (26) — so the list reads both. Once a
+   booking has a job, the job is the row: that is where the quotation lives from then on, and
+   showing both would list one quotation twice.
+   A row opens the quotation itself (panelQuote), which already decides whether it may be
+   changed (quoteSrc: a job's until Done, a booking's while New) — nothing is edited here. */
+const QT_PAGE = 10;
+function allQuotes(){
+  const rows = [], onJob = new Set();
+  for (const j of Object.values(db.jobs)){
+    const b = bookingOfJob(j), q = j.quote || (b && b.quote);
+    if (!q) continue;
+    if (b) onJob.add(b.id);
+    rows.push({kind: 'jobquote', id: j.id, q, name: jobCust(j).full_name || '',
+      ref: b ? b.ref : 'J-' + String(j.id).slice(0, 6).toUpperCase()});
+  }
+  for (const b of Object.values(db.bookings))
+    if (b.quote && !onJob.has(b.id)) rows.push({kind: 'quote', id: b.id, q: b.quote, name: b.full_name || '', ref: b.ref});
+  return rows.sort((a, b) => String(b.q.saved_at || '').localeCompare(String(a.q.saved_at || '')));
+}
+const qtRow = r => menuRow(r.kind, r.id, '📄', r.name || 'No name',
+  r.ref + ' · Saved ' + niceDate(manilaDay(r.q.saved_at)) + ' · ' + peso(r.q.total));
+function panelQuotes(p){
+  const rows = allQuotes(), pages = Math.max(1, Math.ceil(rows.length / QT_PAGE));
+  p.pg = Math.min(Math.max(p.pg || 0, 0), pages - 1);
+  const page = rows.slice(p.pg * QT_PAGE, (p.pg + 1) * QT_PAGE);
+  return {title: 'All quotations', sub: rows.length + ' saved · newest first', body: `
+    ${page.length ? `<div class="menu">${page.map(qtRow).join('')}</div>` : empty('No quotations yet.')}
+    ${pages > 1 ? `<div class="card row-between">
+      <button type="button" class="b" data-act="qtpage" data-v="-1"${p.pg ? '' : ' disabled'}>‹ Newer</button>
+      <b>Page ${p.pg + 1} of ${pages}</b>
+      <button type="button" class="b" data-act="qtpage" data-v="1"${p.pg < pages - 1 ? '' : ' disabled'}>Older ›</button>
+    </div>` : ''}`};
+}
 function drawQuoteAdmin(){
   const set = db.settings || {}, s = set.quote_shop || {}, sig = quoteSig();
   const f = (k, label, ph) => `<label>${label}<input data-k="qs_${k}" id="qs_${k}" maxlength="160" value="${esc(s[k] || '')}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
-  return `<div class="card">
+  const n = allQuotes().length;
+  return `<div class="menu">${menuRow('quotes', '', '📄', 'All quotations',
+      n ? n + ' quotation' + (n === 1 ? '' : 's') + ' · newest first, ten to a page' : 'None yet')}</div>
+    <div class="card">
       <div class="menu-title">Letterhead and signer ${infoBtn('quoteshop')}</div>
       ${f('name', 'Shop name', SHOP_NAME)}${f('tagline', 'Tagline', 'A line under the name')}${f('address', 'Address', 'Street, barangay, city')}
       ${f('contact', 'Phone and email', 'Phone: …   Email: …')}${f('tin', 'TIN line', 'e.g. Non VAT Registered TIN: …')}
@@ -7310,6 +7350,7 @@ const PANELS = {booking: panelBooking, reject: panelReject, job: panelJob, sched
   groupperiod: panelGroupPeriod,   // 64
   groupsrs: panelGroupSrs, groupbls: panelGroupBls,
   matrec: panelMatRec, matlist: panelMatList,   // 68
+  quotes: panelQuotes,   // 2026-12-06
   payslip: panelPayslip, loans: panelLoans,   // 60
   askjob: panelAskJob, askanswer: panelAskAnswer,   // 49
   ...(window.FX_PANELS || {})};   // 50: name effects, web/namefx.js
@@ -7976,6 +8017,10 @@ const ACTIONS = {
     write('save_materials', {p_items: items, p_based_on: n, p_heading: heading}, 'Materials list', [],
       () => { db.settings.materials = {v: n + 1, items, ...(heading ? {heading} : {})}; });
     closePanel(); toast('Saved — ' + items.length + ' item' + (items.length === 1 ? '' : 's') + '.');
+  },
+  qtpage: (id, el) => {   // 2026-12-06: All quotations, ten to a page
+    const p = topPanel(); if (!p || p.kind !== 'quotes') return;
+    p.pg = (p.pg || 0) + Number(el.dataset.v); render();
   },
   printquote: () => quotePaper(false),
   sharequote: () => quotePaper(true),
